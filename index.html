@@ -85,7 +85,23 @@
   .rv label { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; padding: 3px 0; }
   .rv select { width: 100%; font: inherit; padding: 7px; border-radius: 8px; border: 1px solid var(--line);
     background: var(--card); color: var(--ink); margin: 6px 0; }
-  .rv .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  .rv .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .rv-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .rv-subj { font-weight: 600; margin-top: 2px; }
+  .rv-body { white-space: pre-wrap; font-size: 14px; background: var(--bg); border-radius: 8px; padding: 8px 10px;
+    margin: 6px 0; max-height: 9em; overflow: auto; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 13px; padding: 6px 10px; border-radius: 999px; }
+  .chip .n { color: var(--muted); font-size: 12px; margin-left: 2px; }
+  .chip.on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  .chip.on .n { color: var(--bg); opacity: .8; }
+  .pick-list { max-height: 55vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+  .pick-row { display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border-bottom: 1px solid var(--line);
+    font-size: 14px; cursor: pointer; }
+  .pick-row:last-child { border-bottom: 0; }
+  .pick-row input { margin-top: 3px; width: 18px; height: 18px; flex-shrink: 0; }
+  .pick-row .pr-title { display: block; }
+  .pick-row.late .it-meta { color: var(--bad); }
   a { color: var(--accent); }
 
   details.settings { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; }
@@ -130,6 +146,7 @@
   })();
   var data = null;
   var openCourses = {};
+  var rvState = {};   // per review: chosen course and ticked assignments
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -223,24 +240,40 @@
     if (d.review.length) {
       h += '<div class="card review"><h2>Needs your look (' + d.review.length + ')</h2>';
       d.review.forEach(function (r) {
+        var st = rvState[r.reviewId] || (rvState[r.reviewId] = { course: r.course || '', picks: {} });
+        var kidOpen = (d.openItems && d.openItems[r.child]) || {};
+        var courses = Object.keys(kidOpen).sort();
+        if (st.course && courses.indexOf(st.course) < 0) courses.unshift(st.course);
+        if (!st.seeded) { r.suggestedIds.forEach(function (id) { st.picks[id] = true; }); st.seeded = true; }
         h += '<div class="rv" data-id="' + esc(r.reviewId) + '">' +
-          '<div><b>' + esc(r.childName) + '</b> · ' + esc(r.receivedAt) + '</div>' +
-          '<div class="it-meta">' + esc(r.subject) + (r.files ? ' · ' + esc(r.files) : '') + '</div>' +
-          '<div class="why">' + esc(r.reason) + '</div>';
-        r.suggestedIds.forEach(function (id) {
-          var o = r.options.filter(function (x) { return x.id === id; })[0];
-          if (o) h += '<label><input type="checkbox" class="pick" value="' + esc(o.id) + '" checked> ' + esc(o.label) + '</label>';
-        });
-        if (r.options.length) {
-          h += '<select class="extra"><option value="">Add an assignment…</option>' +
-            r.options.map(function (o) {
-              return '<option value="' + esc(o.id) + '">' + esc(o.label) + (o.done ? ' ✓' : '') + '</option>';
-            }).join('') + '</select>';
+          '<div class="rv-top"><b>' + esc(r.childName) + '</b><span class="it-meta">' + esc(r.receivedAt) + '</span></div>' +
+          '<div class="rv-subj">' + esc(r.subject) + '</div>' +
+          (r.body ? '<div class="rv-body">' + esc(r.body) + '</div>' : '') +
+          '<div class="it-meta">' + (r.files ? 'Files: ' + esc(r.files) + ' · ' : '') +
+          (r.threadUrl ? '<a href="' + esc(r.threadUrl) + '" target="_blank" rel="noopener">Open email</a>' : '') + '</div>' +
+          '<div class="why">' + esc(r.reason) + '</div>' +
+          '<div class="sect">1. Course</div><div class="chips">' +
+          courses.map(function (c) {
+            var n = (kidOpen[c] || []).length;
+            return '<button class="chip' + (c === st.course ? ' on' : '') + '" data-course="' + esc(c) + '">' +
+              esc(c) + ' <span class="n">' + n + '</span></button>';
+          }).join('') + '</div>';
+        if (st.course) {
+          var items = kidOpen[st.course] || [];
+          h += '<div class="sect">2. What did they finish? <span class="it-meta">(unfinished only, by due date)</span></div>';
+          h += items.length ? '<div class="pick-list">' + items.map(function (a) {
+            return '<label class="pick-row' + (a.late ? ' late' : '') + '"><input type="checkbox" class="pick" value="' + esc(a.id) + '"' +
+              (st.picks[a.id] ? ' checked' : '') + '><span><span class="pr-title">' +
+              (a.day ? 'Day ' + esc(a.day) + ' · ' : '') + esc(a.title) + '</span>' +
+              '<span class="it-meta">' + esc(a.kind) + ' · due ' + esc(a.due) + (a.late ? ' · late' : '') + '</span></span></label>';
+          }).join('') + '</div>' : '<div class="it-meta">Everything in this course is already done.</div>';
+        } else {
+          h += '<div class="it-meta">Tap the course this email is about.</div>';
         }
-        h += '<div class="btns"><button class="small primary act-accept">Mark these done</button>' +
-          '<button class="small act-dismiss">Not homework / ignore</button>' +
-          (r.threadUrl ? '<a class="small" href="' + esc(r.threadUrl) + '" target="_blank" rel="noopener">Open email</a>' : '') +
-          '</div></div>';
+        var count = Object.keys(st.picks).filter(function (k) { return st.picks[k]; }).length;
+        h += '<div class="btns"><button class="small primary act-accept"' + (count ? '' : ' disabled') + '>Mark ' +
+          (count ? count + ' ' : '') + 'done</button>' +
+          '<button class="small act-dismiss">Not homework / ignore</button></div></div>';
       });
       h += '</div>';
     }
@@ -332,16 +365,25 @@
     });
     Array.prototype.forEach.call(document.querySelectorAll('.rv'), function (rv) {
       var id = rv.getAttribute('data-id');
+      var st = rvState[id];
+      Array.prototype.forEach.call(rv.querySelectorAll('.chip'), function (b) {
+        b.onclick = function () { st.course = b.getAttribute('data-course'); render(); };
+      });
+      Array.prototype.forEach.call(rv.querySelectorAll('.pick'), function (c) {
+        c.onchange = function () {
+          st.picks[c.value] = c.checked;
+          var n = Object.keys(st.picks).filter(function (k) { return st.picks[k]; }).length;
+          var b = rv.querySelector('.act-accept'); b.disabled = !n; b.textContent = 'Mark ' + (n ? n + ' ' : '') + 'done';
+        };
+      });
       var acc = rv.querySelector('.act-accept');
       var dis = rv.querySelector('.act-dismiss');
       acc.onclick = function () {
-        var ids = Array.prototype.map.call(rv.querySelectorAll('.pick:checked'), function (x) { return x.value; });
-        var extra = rv.querySelector('.extra');
-        if (extra && extra.value) ids.push(extra.value);
-        if (!ids.length) { toast('Pick at least one assignment'); return; }
-        acc.disabled = true; call('apiResolveReview', [id, ids, 'accept']);
+        var ids = Object.keys(st.picks).filter(function (k) { return st.picks[k]; });
+        if (!ids.length) { toast('Tick at least one assignment'); return; }
+        acc.disabled = true; delete rvState[id]; call('apiResolveReview', [id, ids, 'accept'], function () { toast('Logged'); });
       };
-      dis.onclick = function () { dis.disabled = true; call('apiResolveReview', [id, [], 'dismiss']); };
+      dis.onclick = function () { dis.disabled = true; delete rvState[id]; call('apiResolveReview', [id, [], 'dismiss']); };
     });
   }
 
