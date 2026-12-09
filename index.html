@@ -82,6 +82,7 @@
   .review h2 { font-size: 16px; margin: 0; padding: 12px 16px; background: var(--warn-bg); color: var(--warn); }
   .rv { padding: 12px 16px; border-top: 1px solid var(--line); }
   .rv .why { font-size: 14px; margin: 4px 0 8px; }
+  .rv .logged { margin-bottom: 6px; }
   .rv label { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; padding: 3px 0; }
   .rv select { width: 100%; font: inherit; padding: 7px; border-radius: 8px; border: 1px solid var(--line);
     background: var(--card); color: var(--ink); margin: 6px 0; }
@@ -167,7 +168,8 @@
     apiSetAlertEmails: function (t)       { return { action: 'alerts', emails: t }; },
     apiSetStatus:      function (id, st)  { return { action: 'status', id: id, status: st }; },
     apiResolveReview:  function (r, ids, mode) { return { action: 'review', reviewId: r, ids: JSON.stringify(ids), mode: mode }; },
-    apiRunNow:         function ()        { return { action: 'run' }; }
+    apiRunNow:         function ()        { return { action: 'run' }; },
+    apiSetBalance:     function (v)       { return { action: 'balance', amount: v }; }
   };
   function call(fn, args, done) {
     if (DEMO) { toast('Preview only - this works on the real page.'); return; }
@@ -252,6 +254,12 @@
           '<div class="it-meta">' + (r.files ? 'Files: ' + esc(r.files) + ' · ' : '') +
           (r.threadUrl ? '<a href="' + esc(r.threadUrl) + '" target="_blank" rel="noopener">Open email</a>' : '') + '</div>' +
           '<div class="why">' + esc(r.reason) + '</div>' +
+          ((r.logged || []).length ? '<div class="sect">Already logged from this email <span class="it-meta">(Undo if wrong)</span></div>' +
+            '<div class="logged">' + r.logged.map(function (a) {
+              return '<div class="item"><div><div class="it-title">' + esc(a.label) + '</div>' +
+                '<div class="it-meta">due ' + esc(a.due) + '</div></div>' +
+                '<button class="small act-undo" data-id="' + esc(a.id) + '">Undo</button></div>';
+            }).join('') + '</div>' : '') +
           '<div class="sect">1. Course</div><div class="chips">' +
           courses.map(function (c) {
             var n = (kidOpen[c] || []).length;
@@ -325,11 +333,20 @@
       '<input id="alerts" type="email" multiple placeholder="you@example.com, becky@example.com" value="' + esc(d.alertEmails) + '"></div>' +
       '<button class="small" id="saveAlerts">Save</button> <button class="small" id="runNow">Check inbox now</button>' +
       (d.lastError ? '<p class="err">Last error: ' + esc(d.lastError) + '</p>' : '') +
+      (d.cost ? '<div class="field"><b>AI cost (estimate)</b><br>' +
+        'This month: ' + money(d.cost.thisMonth) + ' · Last month: ' + money(d.cost.lastMonth) + '<br>' +
+        (d.cost.left === null ? 'Credit left: enter your balance below to track it.'
+          : 'Credit left: about ' + money(d.cost.left) + ' <span class="it-meta">(from ' + money(d.cost.balanceSet) + ' on ' + esc(d.cost.balanceDate) + ')</span>') +
+        '</div><div class="field">Credit balance from console.anthropic.com &gt; Billing:' +
+        '<input id="balance" inputmode="decimal" placeholder="e.g. 8.40"></div>' +
+        '<button class="small" id="saveBalance">Save balance</button>' : '') +
       '</details>';
 
     document.getElementById('app').innerHTML = h;
     wire();
   }
+
+  function money(n) { return '$' + (Math.round(Number(n || 0) * 100) / 100).toFixed(2); }
 
   function itemRow(a) {
     var done = a.status === 'done' || a.status === 'excused';
@@ -346,6 +363,12 @@
     document.getElementById('quizAhead').onchange = function () { call('apiSetQuizzesAhead', [this.checked]); };
     document.getElementById('saveAlerts').onclick = function () {
       call('apiSetAlertEmails', [document.getElementById('alerts').value], function () { toast('Saved'); });
+    };
+    var sb = document.getElementById('saveBalance');
+    if (sb) sb.onclick = function () {
+      var v = document.getElementById('balance').value;
+      if (!v || !/[0-9]/.test(v)) { toast('Enter the balance, like 8.40'); return; }
+      call('apiSetBalance', [v], function () { toast('Saved'); });
     };
     document.getElementById('runNow').onclick = function () {
       this.disabled = true; toast('Checking the inbox…');
